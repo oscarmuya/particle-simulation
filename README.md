@@ -2,6 +2,14 @@
 
 This project implements a basic **2D Particle Simulation** using Rust, focusing on particle movement, window boundary interaction, and two-body elastic collisions.
 
+
+
+
+https://github.com/user-attachments/assets/ecebfc1b-3424-4c62-a9c6-876995d88717
+
+
+
+
 ## Technical Stack
 *   **Language:** Rust
 *   **Windowing/Events:** `winit`
