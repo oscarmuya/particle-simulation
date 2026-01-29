@@ -1,4 +1,5 @@
 use pixels::{Pixels, SurfaceTexture};
+use rand::Rng;
 use std::f64;
 use std::sync::Arc;
 use winit::application::ApplicationHandler;
@@ -8,10 +9,12 @@ use winit::window::{Window, WindowId};
 mod simulation;
 use std::time::Instant;
 
-use crate::simulation::{Particle, random};
+use crate::simulation::{Particle, calculate_after_collission_velocity, check_particle_collission};
 
 const SIMULATION_RATE: f64 = 60.0;
 const SIMULATION_DT: f64 = 1.0 / SIMULATION_RATE;
+
+const NUMBER_OF_PARTICLES: u32 = 40;
 
 struct App {
     window: Option<Arc<Window>>,
@@ -22,7 +25,6 @@ struct App {
     accumulator: f64,
     last_update: Instant,
 }
-
 impl Default for App {
     fn default() -> Self {
         Self {
@@ -53,12 +55,19 @@ impl ApplicationHandler for App {
         let pixels = Pixels::new(self.width, self.height, surface_texture).unwrap();
 
         self.window = Some(window);
+        let mut rng = rand::rng();
 
-        for _ in 0..20 {
+        for _ in 0..NUMBER_OF_PARTICLES {
             self.particles.push(Particle::new(
-                10,
-                [f64::max(random(400), 200.0), f64::max(random(400), 200.0)],
-                [random(self.width), random(self.height)],
+                rng.random_range(5..15),
+                [
+                    rng.random_range(190.0..390.0),
+                    rng.random_range(205.0..405.0),
+                ],
+                [
+                    rng.random_range(1.0..self.width as f64),
+                    rng.random_range(1.0..self.height as f64),
+                ],
             ));
         }
 
@@ -92,15 +101,46 @@ impl ApplicationHandler for App {
                     self.last_update = now;
                     self.accumulator += frame_time;
 
+                    // Cap accumulator to prevent spiral of death
+                    if self.accumulator > 0.2 {
+                        self.accumulator = 0.2;
+                    }
+
+                    // Update physics
+                    while self.accumulator >= SIMULATION_DT {
+                        // Update particle positions
+                        for particle in &mut self.particles {
+                            particle.update(SIMULATION_DT, (self.width, self.height));
+                        }
+
+                        // Handle collisions (only check each pair once)
+                        for i in 0..self.particles.len() {
+                            for j in (i + 1)..self.particles.len() {
+                                let collide = check_particle_collission(
+                                    &self.particles[i],
+                                    &self.particles[j],
+                                );
+
+                                if collide {
+                                    let (v1, v2) = calculate_after_collission_velocity(
+                                        &self.particles[i],
+                                        &self.particles[j],
+                                    );
+                                    self.particles[i].register_collision(v1.0, v1.1);
+                                    self.particles[j].register_collision(v2.0, v2.1);
+                                }
+                            }
+                        }
+
+                        self.accumulator -= SIMULATION_DT;
+                    }
+
+                    // Render once per frame
                     let frame = pixels.frame_mut();
                     frame.fill(0);
 
-                    while self.accumulator >= SIMULATION_DT {
-                        for particle in &mut self.particles {
-                            particle.update(SIMULATION_DT, (self.width, self.height));
-                            particle.draw_particle(frame, (self.width, self.height));
-                        }
-                        self.accumulator -= SIMULATION_DT;
+                    for particle in &self.particles {
+                        particle.draw_particle(frame, (self.width, self.height));
                     }
 
                     if let Err(err) = pixels.render() {
